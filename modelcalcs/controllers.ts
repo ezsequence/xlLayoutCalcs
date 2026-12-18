@@ -606,7 +606,11 @@ function derivePhysicalStrings(
     mapping: ModelChannelMapping,
     modelObj: BaseModelClass | undefined,
 ): { numPhysicalStrings: number; stringNodeCounts: number[]; stringStartChannels: number[] } {
-    if (mapping.numStrings > 1 && mapping.nodeChannelMap.length > 1) {
+    const declared = modelObj ? modelObj.getNumPhysicalStrings() : 1;
+    // A geometry that pins itself to one physical string (Channel Block) stays
+    // on one port even when its channel mapping has several runs.
+    const pinnedSingle = modelObj !== undefined && declared === 1;
+    if (!pinnedSingle && mapping.numStrings > 1 && mapping.nodeChannelMap.length > 1) {
         const runs = [...mapping.nodeChannelMap].sort((a, b) => a.stringIndex - b.stringIndex);
         return {
             numPhysicalStrings: mapping.numStrings,
@@ -617,7 +621,6 @@ function derivePhysicalStrings(
     }
 
     const totalNodes = mapping.totalNodes;
-    const declared = modelObj ? modelObj.getNumPhysicalStrings() : 1;
     if (declared > 1 && totalNodes >= declared) {
         // Floor-division split: for divisible counts this is the equal split
         // the geometry defines; otherwise the remainder is spread the way
@@ -644,22 +647,37 @@ function derivePhysicalStrings(
     };
 }
 
+/**
+ * The dimming curve xLights bakes into a render, as gamma and a brightness
+ * fraction: baked = 255 * (v/255)^gamma * brightness. Only the <all> element is
+ * read; per-colour (red/green/blue) curves report identity. Without a curve a
+ * non-zero ModelBrightness attribute acts as an <all> brightness, as it does
+ * in the renderer. A positive offset is kept above 1 rather than clamped.
+ */
 function parseDimmingCurve(mdl: Element): { gamma: number; brightness: number } {
     let gamma = 1;
     let brightness = 1;
+    let perColour = false;
     for (const dc of getChildElementsByTag(mdl, 'dimmingCurve')) {
         for (let i = 0; i < dc.childNodes.length; ++i) {
             const n = dc.childNodes[i];
             if (n.nodeType !== XMLConstants.ELEMENT_NODE) continue;
             const all = n as Element;
-            if (all.tagName !== 'all') continue;
+            if (all.tagName !== 'all') {
+                perColour = true;
+                continue;
+            }
             if (all.hasAttribute('gamma')) {
                 gamma = Number.parseFloat(all.getAttribute('gamma')!);
             }
             if (all.hasAttribute('brightness')) {
-                brightness = Math.min(1.0, (100.0 + Number.parseFloat(all.getAttribute('brightness')!)) / 100.0);
+                brightness = (100.0 + Number.parseFloat(all.getAttribute('brightness')!)) / 100.0;
             }
         }
+    }
+    if (gamma === 1 && brightness === 1 && !perColour) {
+        const mb = Number.parseInt(getAttrDef(mdl, 'ModelBrightness', '0'), 10) || 0;
+        if (mb !== 0) brightness = (100.0 + mb) / 100.0;
     }
     return { gamma, brightness };
 }

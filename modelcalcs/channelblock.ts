@@ -10,7 +10,7 @@ import { defEffectBufferDescriptionOutput } from "./modelshared";
 import { defNodeCoord } from "./modelshared";
 import { defNodeLoc } from "./modelshared";
 import { getWorldMatrixFor2Pt } from "./modelshared";
-import { BaseModelClass } from "./modelshared";
+import { BaseModelClass, ModelChannelInfo } from "./modelshared";
 
 const channelBlockProperties: ModelProperty[] = [
     {name: 'ChannelBlockCount', ptype: "INTEGER", fieldName: 'numChannels', xmlName: 'NumChannels', description: "# Channels"},
@@ -38,6 +38,33 @@ export class ChannelBlockModel extends BaseModelClass {
 
     getNumNodes() {
         return this.numChannels;
+    }
+
+    /**
+     * In xLights every channel of a Channel Block is its own one-node string
+     * (SetNodeCount(_numChannels, 1)), so with individual start channels
+     * (Advanced) each channel takes its own String<N> start channel.  Without
+     * them the channels simply run on from the model start channel, which the
+     * single-run default already describes — and keeps the block reported as
+     * one physical string, as ChannelBlockModel::GetNumPhysicalStrings does.
+     */
+    getChannelInfo(): ModelChannelInfo {
+        const info = super.getChannelInfo();
+        if (!this.advanced || this.numChannels < 1) return info;
+        return {
+            ...info,
+            numStrings: this.numChannels,
+            nodesPerString: new Array(this.numChannels).fill(1),
+        };
+    }
+
+    /**
+     * ChannelBlockModel::GetNumPhysicalStrings is hard-coded to 1: the
+     * per-channel strings above are a channel-addressing device, not wiring,
+     * so the whole block stays on one controller port.
+     */
+    getNumPhysicalStrings(): number {
+        return 1;
     }
 
     getNodeCoords(): GetNodeResult {

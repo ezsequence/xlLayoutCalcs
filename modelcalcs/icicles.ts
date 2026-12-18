@@ -62,12 +62,18 @@ export class IciclesModel extends BaseModelClass {
     parseDropPattern(): number[] {
         const sizes: number[] = [];
         const parts = this.dropPattern.split(',');
+        // IciclesModel::ParseDropSizes: strtol, negatives dropped, and no drop
+        // taller than 0 falls back to 5 (xLights 6b2fa8cfe: an all-zero pattern hung)
+        let maxH = 0;
         for (const part of parts) {
-            const d = parseInt(part.trim() || '0');
-            sizes.push(d);
+            const d = parseInt(part.trim(), 10) || 0;
+            if (d >= 0) {
+                sizes.push(d);
+                maxH = Math.max(maxH, d);
+            }
         }
-        if (sizes.length === 0) {
-            sizes.push(5);
+        if (maxH === 0) {
+            return [5];
         }
         return sizes;
     }

@@ -405,8 +405,9 @@ export function createModelFromXml(mxml: Element, options?: ModelParseOptions): 
     // These are used when Advanced="1" to specify per-string start channels
     // C++ uses StartChanAttrName(idx) = "String" + (idx + 1), so String1, String2, etc.
     if (m.advanced) {
-        // Parse String1, String2, ... up to a reasonable maximum
-        for (let i = 0; i < 100; i++) {
+        // Parse String1, String2, ... up to a reasonable maximum (a Channel
+        // Block may carry 128, one per channel)
+        for (let i = 0; i < 128; i++) {
             const stringAttr = `String${i + 1}`;  // 1-based indexing
             if (mxml.hasAttribute(stringAttr)) {
                 m.stringStartChannels.set(i, mxml.getAttribute(stringAttr) || '');

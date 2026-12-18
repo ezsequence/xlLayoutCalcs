@@ -412,7 +412,8 @@ export class PolyLineModel extends BaseModelClass {
         const offset = fr(totalLength / fr(numDropPoints * (usingIcicles ? 1 : cpn)));
         let currentPos = fr(offset / 2);
         let segment = 0, sub = 0;
-        let segStart = currentPos;
+        // xLights 3472084b2: the walk starts at 0, so each light sits mid-slot
+        let segStart = 0;
         let segmentLength = segLen[0][0];
         let segEnd = fr(segStart + segmentLength);
         let dropPosCount = 0, lastDropPosCount = 0;
@@ -444,6 +445,58 @@ export class PolyLineModel extends BaseModelClass {
         }
         sizes[segment] = dropPosCount - lastDropPosCount;
         return { lengths: sizes.map((s, i) => dropLights[i] || s), sizes };
+    }
+
+    /**
+     * Wiring index per node for Dir="R" with more than one string: the
+     * PolyLineModel::InitModel channel walk, in node units.  Each string is
+     * entered at its own last drop (start + NodesPerString - drop size) and
+     * walks drops backwards, so strings reverse separately, not as one run.
+     */
+    private reversedStringPhysical(nodeCount: number, dropSizes: number[]): number[] {
+        const fr = Math.fround;
+        const strings = Math.max(1, this.polyStrings);
+        const info = this.getChannelInfo();
+        const given = info.stringStartNodes;
+        // Where each string's channels begin in the node->channel runs.
+        const per = Math.max(1, Math.floor(nodeCount / strings));
+        const base = (s: number) => given ? (given.get(s) ?? 1) - 1 : s * per;
+        // String transitions: individual start nodes, else Model::ComputeStringStartNode.
+        const startNode = (s: number) => given ? (given.get(s) ?? 1) - 1
+            : s === 0 ? 0 : Math.trunc(fr(fr(fr(nodeCount / strings) * s) + 1)) - 1;
+        const count = (s: number) => given ? info.nodesPerString[s] : Math.trunc(nodeCount / strings);
+        const order = Array.from({ length: strings }, (_, s) => s)
+            .sort((a, b) => startNode(a) - startNode(b) || a - b);
+
+        const phys = new Array<number>(nodeCount).fill(0);
+        const lpn = Math.max(1, this.lightsPerNode);
+        let chan = 0, curNode = 0, curCoord = 0, y = 0, di = 0, first = true;
+        let nodesInDrop = Math.abs(dropSizes[0]), nodesInDropLast = nodesInDrop;
+        let sortedIdx = 1;
+        let next = strings > 1 ? startNode(order[1]) : nodeCount;
+        for (let lights = nodeCount * lpn; lights > 0; lights--) {
+            if (curCoord >= lpn) { curNode++; curCoord = 0; chan++; }
+            while (y >= Math.abs(dropSizes[di])) {
+                y = 0;
+                di = (di + 1) % dropSizes.length;
+                nodesInDrop = Math.abs(dropSizes[di]);
+                if (curCoord === 0) chan -= nodesInDropLast + nodesInDrop;
+                nodesInDropLast = nodesInDrop;
+            }
+            if (curNode >= next) {
+                const s = order[sortedIdx++];
+                chan = base(s);
+                if (curCoord === 0) chan += count(s) - nodesInDrop;
+                next = sortedIdx < strings ? startNode(order[sortedIdx]) : nodeCount;
+            } else if (first) {
+                chan = base(order[0]) + count(order[0]) - nodesInDrop;
+            }
+            first = false;
+            phys[curNode] = chan;
+            curCoord++;
+            if (curCoord === lpn) y++;
+        }
+        return phys;
     }
 
     getNodeCoords(): GetNodeResult {
@@ -493,7 +546,7 @@ export class PolyLineModel extends BaseModelClass {
         const nodeCount = this.getNumNodes();
         if (this.singleNode) {
             // Single node mode: one node per string, all lights as coords
-            const lightsPerString = Math.floor(this.numLights / this.polyStrings);
+            const lightsPerString = Math.floor(this.numLights / Math.max(1, this.polyStrings)); // SetNumStrings clamps to 1
             for (let n = 0; n < nodeCount; n++) {
                 const nn = defNodeLoc();
                 // For channel assignment: Dir="R" means wiring starts from right end
@@ -657,6 +710,12 @@ export class PolyLineModel extends BaseModelClass {
                     posInDrop++;
                 }
             }
+        }
+
+        // Dir="R" with several strings reverses each string on its own.
+        if (!isLtoR && !this.singleNode && Math.max(1, this.polyStrings) > 1) {
+            const phys = this.reversedStringPhysical(nodeCount, dropSizes);
+            for (let n = 0; n < nodeCount; n++) nodes[n].physicalNum = phys[n];
         }
 
         // Set logical positions
@@ -851,8 +910,8 @@ export class PolyLineModel extends BaseModelClass {
                     }
                 }
             } else {
-                // Standard mode: distribute all nodes evenly along entire polyline
-                // C++ places first light at 0, last light at totalLength - offset
+                // Standard mode: distribute all nodes evenly along entire polyline,
+                // each light centred in its slot (xLights 3472084b2)
                 let offset: number;
                 if (this.singleNode) {
                     offset = totalLength / numDropPoints;
@@ -868,7 +927,7 @@ export class PolyLineModel extends BaseModelClass {
                     if (usingIcicles) {
                         // Icicles mode: all coords in a node at same position along curve,
                         // with vertical spread via coordOffset
-                        const currentPos = currentDropPoint * offset;
+                        const currentPos = (currentDropPoint + 0.5) * offset;
                         const [x, py, z] = getPositionAtDistance(currentPos);
 
                         for (let c = 0; c < coordCount; c++) {
@@ -889,7 +948,7 @@ export class PolyLineModel extends BaseModelClass {
                     } else {
                         // No icicles: each coord advances along the polyline
                         for (let c = 0; c < coordCount; c++) {
-                            const currentPos = currentDropPoint * offset;
+                            const currentPos = (currentDropPoint + 0.5) * offset;
                             const [x, py, z] = getPositionAtDistance(currentPos);
 
                             nodes[n].coords[c].modelX = x;

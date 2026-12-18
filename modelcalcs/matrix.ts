@@ -107,36 +107,42 @@ export class MatrixModel extends BaseModelClass {
         const isBotToTop = this.startSide === 'B';
 
         if (this.singleNode) {
-            // Single node mode: one node per string, all lights as coords
-            // Buffer collapses to 1 × numStrings, all coords at same position
+            // Single node mode (MatrixModel::InitVMatrix + InitSingleChannelModel):
+            // one node per string, every light a coord.  The lights are laid
+            // out strand by strand without zig-zag, centred on the model, with
+            // the strand counter running on across strings; xLights picks the
+            // strand order from StartSide here (sic) and ignores Dir.  The
+            // buffer is a row with one cell per string, whose right-to-left
+            // index is taken against the strand count, as xLights does.
             const nodeCount = this.numStrings;
-            const logicalBufferWidth = 1;
-            const logicalBufferHeight = nodeCount;
+            const logicalBufferWidth = nodeCount;
+            const logicalBufferHeight = 1;
 
+            let strand = 0;
             for (let n = 0; n < nodeCount; n++) {
+                const cell = isLtoR ? n : numStrands - n - 1;
                 const nn = defNodeLoc();
                 nn.physicalNum = n;
                 nn.physicalStrand = n;
                 nn.physicalNumOnStrand = 0;
                 nn.logicalNum = n;
-                nn.logicalX = 0;
-                nn.logicalY = n;
+                nn.logicalX = cell;
+                nn.logicalY = 0;
 
-                // Create coords for all lights on this string - all at same buffer position
+                let pos = 0;
                 for (let c = 0; c < pixelsPerString; c++) {
                     const coord = defNodeCoord();
-                    coord.bufX = 0;
-                    coord.bufY = n;
-
-                    // Model coordinates based on original matrix position
-                    // Vertical matrix: X = string index, Y = position along string
-                    // Use same centering as normal mode (C++ shifts coords but we don't replicate that)
-                    const origBufX = isLtoR ? n : numStrands - n - 1;
-                    const origBufY = isBotToTop ? c : pixelsPerStrand - c - 1;
-                    coord.modelX = origBufX - Math.floor(numStrands / 2);
-                    coord.modelY = origBufY - Math.floor(pixelsPerStrand / 2);
-
+                    coord.bufX = cell;
+                    coord.bufY = 0;
+                    coord.modelX = (isBotToTop ? strand : numStrands - strand - 1) - (numStrands - 1) / 2;
+                    coord.modelY = pos - (pixelsPerStrand - 1) / 2 - 0.5;
                     nn.coords.push(coord);
+
+                    pos++;
+                    if (pos >= pixelsPerStrand) {
+                        pos = 0;
+                        strand++;
+                    }
                 }
                 nodes.push(nn);
             }
@@ -242,36 +248,41 @@ export class MatrixModel extends BaseModelClass {
         const isBotToTop = this.startSide === 'B';
 
         if (this.singleNode) {
-            // Single node mode: one node per string, all lights as coords
-            // Buffer collapses to 1 × numStrings, all coords at same position
+            // Single node mode (MatrixModel::InitHMatrix + InitSingleChannelModel):
+            // one node per string, every light a coord.  The lights are laid
+            // out strand by strand without zig-zag, centred on the model, with
+            // the strand counter running on across strings.  The buffer is a
+            // column with one cell per string, whose Dir-reversed index is
+            // taken against the strand count, as xLights does.
             const nodeCount = this.numStrings;
             const logicalBufferWidth = 1;
             const logicalBufferHeight = nodeCount;
 
+            let strand = 0;
             for (let n = 0; n < nodeCount; n++) {
+                const cell = isLtoR ? n : numStrands - n - 1;
                 const nn = defNodeLoc();
                 nn.physicalNum = n;
                 nn.physicalStrand = n;
                 nn.physicalNumOnStrand = 0;
                 nn.logicalNum = n;
                 nn.logicalX = 0;
-                nn.logicalY = n;
+                nn.logicalY = cell;
 
-                // Create coords for all lights on this string - all at same buffer position
+                let pos = 0;
                 for (let c = 0; c < pixelsPerString; c++) {
                     const coord = defNodeCoord();
                     coord.bufX = 0;
-                    coord.bufY = n;
-
-                    // Model coordinates based on original matrix position
-                    // Horizontal matrix: X = position along string, Y = string index
-                    // Use same centering as normal mode (C++ shifts coords but we don't replicate that)
-                    const origBufX = isLtoR ? c : pixelsPerStrand - c - 1;
-                    const origBufY = isBotToTop ? n : numStrands - n - 1;
-                    coord.modelX = origBufX - Math.floor(pixelsPerStrand / 2);
-                    coord.modelY = origBufY - Math.floor(numStrands / 2);
-
+                    coord.bufY = cell;
+                    coord.modelX = pos - (pixelsPerStrand - 1) / 2 - 0.5;
+                    coord.modelY = (isBotToTop ? strand : numStrands - strand - 1) - (numStrands - 1) / 2;
                     nn.coords.push(coord);
+
+                    pos++;
+                    if (pos >= pixelsPerStrand) {
+                        pos = 0;
+                        strand++;
+                    }
                 }
                 nodes.push(nn);
             }

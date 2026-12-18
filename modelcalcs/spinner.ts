@@ -54,7 +54,7 @@ export class SpinnerModel extends BaseModelClass {
         if (this.singleNode) {
             return this.numStrings;  // One node per string in single node mode
         }
-        return this.numStrings * this.nodesPerArm * this.armsPerString;
+        return this.numStrings * this.nodesPerArm * Math.max(1, this.armsPerString);
     }
 
     getNumPhysicalStrings(): number {
@@ -70,7 +70,7 @@ export class SpinnerModel extends BaseModelClass {
 
         const stringCount = this.numStrings;
         const nodesPerArm = this.nodesPerArm;
-        const armsPerString = this.armsPerString;
+        const armsPerString = Math.max(1, this.armsPerString); // read as positive (xLights 6b2fa8cfe)
         const armCount = armsPerString * stringCount;
         const lightsPerString = nodesPerArm * armsPerString;
         const nodeCount = this.getNumNodes();

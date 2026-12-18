@@ -1,6 +1,6 @@
 {
   "name": "xllayoutcalcs",
-  "version": "0.4.1",
+  "version": "0.4.6",
   "type": "module",
   "main": "./dist/xlcoords.cjs",
   "module": "./dist/xlcoords.mjs",

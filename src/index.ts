@@ -2,6 +2,12 @@ export { getModelCoordinates, getAllModelCoordinates, AllModelsResult, ModelResu
 export { type ModelParseOptions } from '../modelcalcs/models';
 export { NodeCoord, NodeLoc, GetNodeResult } from '../modelcalcs/modelbase';
 export { getAllLayoutGroups, type LayoutGroupInfo } from '../modelcalcs/layoutgroups';
+export {
+    getAllModelGroups,
+    flattenModelGroups,
+    type ModelGroupInfo,
+    type FlatModelGroup,
+} from '../modelcalcs/modelgroups';
 export { getAllViewpoints, type ViewpointInfo, type ViewpointsResult } from '../modelcalcs/viewpoints';
 export { getAllViewObjects, type ViewObjectInfo } from '../modelcalcs/viewobjects';
 export { getLayoutSettings, type LayoutSettingsInfo } from '../modelcalcs/layoutsettings';

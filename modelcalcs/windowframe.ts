@@ -46,18 +46,19 @@ export class WindowFrameModel extends BaseModelClass {
         if (this.singleNode) {
             return 1;  // One node in single node mode
         }
-        return this.topCount + 2 * this.leftRightCount + this.bottomCount;
+        // InitFrame clamps negative counts to 0 (xLights 6b2fa8cfe)
+        return Math.max(0, this.topCount) + 2 * Math.max(0, this.leftRightCount) + Math.max(0, this.bottomCount);
     }
 
     getNodeCoords(): GetNodeResult {
         const nodes: NodeLoc[] = [];
 
-        const left = this.leftRightCount;
-        const top = this.topCount;
-        const bottom = this.bottomCount;
+        const left = Math.max(0, this.leftRightCount);
+        const top = Math.max(0, this.topCount);
+        const bottom = Math.max(0, this.bottomCount);
 
         const width = Math.max(top, bottom) + 2;
-        const height = this.leftRightCount;
+        const height = left;
         const totalLights = top + 2 * left + bottom;
         const nodeCount = this.getNumNodes();
 

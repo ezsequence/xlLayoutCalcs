@@ -99,27 +99,51 @@ export class TreeModel extends BaseModelClass {
         let logicalBufferHeight: number;
 
         if (this.singleNode) {
-            // Single node mode: one node per string, all lights as coords
-            // Buffer collapses to numStrings × 1, all coords at same buffer position
+            // Single node mode: one node per string, every light a coord.
+            // As in MatrixModel::InitVMatrix/InitHMatrix, the coords first get
+            // the buffer position they would have on the full matrix — always
+            // zig-zagged along the string (NoZig/AlternateNodes are ignored),
+            // with the strand counter running on across strings — because
+            // SetTreeCoord places lights from bufX/bufY.  The buffer is
+            // collapsed to one cell per string afterwards (see the end of
+            // this function, InitSingleChannelModel).
             const nodeCount = this.numStrings;
-            logicalBufferWidth = nodeCount;
-            logicalBufferHeight = 1;
+            if (isHMatrix) {
+                logicalBufferWidth = pixelsPerStrand;
+                logicalBufferHeight = numStrands;
+            } else {
+                logicalBufferWidth = numStrands;
+                logicalBufferHeight = pixelsPerStrand;
+            }
 
+            let strand = 0;
             for (let n = 0; n < nodeCount; n++) {
                 const nn = defNodeLoc();
                 nn.physicalNum = n;
                 nn.physicalStrand = n;
                 nn.physicalNumOnStrand = 0;
                 nn.logicalNum = n;
-                nn.logicalX = n;
-                nn.logicalY = 0;
 
-                // Create coords for all lights on this string - all at same buffer position
+                let pos = 0;
+                let incr = 1;
                 for (let c = 0; c < pixelsPerString; c++) {
                     const coord = defNodeCoord();
-                    coord.bufX = n;
-                    coord.bufY = 0;
+                    if (isHMatrix) {
+                        coord.bufX = pos;
+                        coord.bufY = isBotToTop ? strand : numStrands - strand - 1;
+                    } else {
+                        // xLights does not apply StartSide here
+                        coord.bufX = isLtoR ? strand : numStrands - strand - 1;
+                        coord.bufY = pos;
+                    }
                     nn.coords.push(coord);
+
+                    pos += incr;
+                    if (pos < 0 || pos >= pixelsPerStrand) {
+                        incr = -incr;
+                        pos += incr;
+                        strand++;
+                    }
                 }
                 nodes.push(nn);
             }
@@ -228,13 +252,12 @@ export class TreeModel extends BaseModelClass {
         }
 
         // Now apply tree-specific 3D coordinates
-        // For single node mode, use original matrix dimensions for 3D calculations
-        const origBufferWi = numStrands;
-        const origBufferHt = pixelsPerStrand;
-        const BufferWi = this.singleNode ? origBufferWi : logicalBufferWidth;
-        const BufferHt = this.singleNode ? origBufferHt : logicalBufferHeight;
+        // (single node mode still has the full matrix dimensions at this point)
+        const BufferWi = logicalBufferWidth;
+        const BufferHt = logicalBufferHeight;
 
         if (BufferWi < 1 || BufferHt < 1) {
+            ({ logicalBufferWidth, logicalBufferHeight } = this.collapseSingleNodeBuffer(nodes, numStrands, isHMatrix, isLtoR, logicalBufferWidth, logicalBufferHeight));
             const toWorldCoords = getWorldMatrixForBoxed(this);
             const toWorld2DCoords = getWorldMatrixForBoxed(this, this.perspective);
             return { toWorldCoords, toWorld2DCoords, logicalBufferWidth, logicalBufferHeight, logicalBufferDepth: 1, nodes };
@@ -317,59 +340,27 @@ export class TreeModel extends BaseModelClass {
             const ytop = RenderHt;
             const ybot = 0.0;
 
-            if (this.singleNode) {
-                // Single node mode: calculate 3D coords based on original string/position
-                for (let n = 0; n < nodes.length; n++) {
-                    for (let c = 0; c < nodes[n].coords.length; c++) {
-                        const coord = nodes[n].coords[c];
-                        // Calculate original buffer position
-                        const segmentnum = Math.floor(c / pixelsPerStrand);
-                        const posInSegment = c % pixelsPerStrand;
-                        const origBufX = isLtoR ? n * strandsPerString + segmentnum : numStrands - (n * strandsPerString + segmentnum) - 1;
-                        const origBufY = isBotToTop ? posInSegment : pixelsPerStrand - posInSegment - 1;
+            for (const node of nodes) {
+                for (const coord of node.coords) {
+                    const bufferX = coord.bufX;
+                    const bufferY = coord.bufY;
+                    const angle = StartAngle + bufferX * AngleIncr + xInc[bufferY];
 
-                        const angle = StartAngle + origBufX * AngleIncr + xInc[origBufY];
+                    const xb = radius * Math.sin(angle);
+                    const xt = topradius * Math.sin(angle);
+                    const zb = radius * Math.cos(angle);
+                    const zt = topradius * Math.cos(angle);
+                    const yb = ybot;
+                    const yt = ytop;
 
-                        const xb = radius * Math.sin(angle);
-                        const xt = topradius * Math.sin(angle);
-                        const zb = radius * Math.cos(angle);
-                        const zt = topradius * Math.cos(angle);
-                        const yb = ybot;
-                        const yt = ytop;
-
-                        let posOnString = 0.5;
-                        if (BufferHt > 1) {
-                            posOnString = yPos[origBufY] / (BufferHt - 1.0);
-                        }
-
-                        coord.modelX = xb + (xt - xb) * posOnString;
-                        coord.modelY = yb + (yt - yb) * posOnString - RenderHt / 2.0;
-                        coord.modelZ = zb + (zt - zb) * posOnString;
+                    let posOnString = 0.5;
+                    if (BufferHt > 1) {
+                        posOnString = yPos[bufferY] / (BufferHt - 1.0);
                     }
-                }
-            } else {
-                for (const node of nodes) {
-                    for (const coord of node.coords) {
-                        const bufferX = coord.bufX;
-                        const bufferY = coord.bufY;
-                        const angle = StartAngle + bufferX * AngleIncr + xInc[bufferY];
 
-                        const xb = radius * Math.sin(angle);
-                        const xt = topradius * Math.sin(angle);
-                        const zb = radius * Math.cos(angle);
-                        const zt = topradius * Math.cos(angle);
-                        const yb = ybot;
-                        const yt = ytop;
-
-                        let posOnString = 0.5;
-                        if (BufferHt > 1) {
-                            posOnString = yPos[bufferY] / (BufferHt - 1.0);
-                        }
-
-                        coord.modelX = xb + (xt - xb) * posOnString;
-                        coord.modelY = yb + (yt - yb) * posOnString - RenderHt / 2.0;
-                        coord.modelZ = zb + (zt - zb) * posOnString;
-                    }
+                    coord.modelX = xb + (xt - xb) * posOnString;
+                    coord.modelY = yb + (yt - yb) * posOnString - RenderHt / 2.0;
+                    coord.modelZ = zb + (zt - zb) * posOnString;
                 }
             }
         } else {
@@ -383,160 +374,80 @@ export class TreeModel extends BaseModelClass {
 
             if (this.degrees === -1) {
                 // Ribbon tree - adds 2 extra coords per original coord
-                if (this.singleNode) {
-                    // Single node mode
-                    for (let n = 0; n < nodes.length; n++) {
-                        const origCoordCount = nodes[n].coords.length;
-                        for (let c = 0; c < origCoordCount; c++) {
-                            const coord = nodes[n].coords[c];
-                            // Calculate original buffer position
-                            const segmentnum = Math.floor(c / pixelsPerStrand);
-                            const posInSegment = c % pixelsPerStrand;
-                            const origBufX = isLtoR ? n * strandsPerString + segmentnum : numStrands - (n * strandsPerString + segmentnum) - 1;
-                            const origBufY = isBotToTop ? posInSegment : pixelsPerStrand - posInSegment - 1;
+                for (const node of nodes) {
+                    const origCoordCount = node.coords.length;
+                    for (let c = 0; c < origCoordCount; c++) {
+                        const coord = node.coords[c];
+                        const bufferX = coord.bufX;
+                        const bufferY = coord.bufY;
 
-                            const xt = (origBufX + offset - BufferWi / 2.0) * 0.9;
-                            const xb = (origBufX + offset - BufferWi / 2.0) * treeScale;
-                            const h = Math.sqrt(RenderHt * RenderHt + (xt - xb) * (xt - xb));
+                        const xt = (bufferX + offset - BufferWi / 2.0) * 0.9;
+                        const xb = (bufferX + offset - BufferWi / 2.0) * treeScale;
+                        const h = Math.sqrt(RenderHt * RenderHt + (xt - xb) * (xt - xb));
 
-                            let posOnString = 0.5;
-                            if (BufferHt > 1) {
-                                posOnString = origBufY / (BufferHt - 1.0);
-                            }
-                            let newh = RenderHt * posOnString;
-                            coord.modelX = xb + (xt - xb) * posOnString;
-                            coord.modelY = RenderHt * newh / h - RenderHt / 2.0;
-                            coord.modelZ = 0;
-
-                            // Add coord offset by -0.33
-                            posOnString = 0;
-                            if (BufferHt > 1) {
-                                posOnString = (origBufY - 0.33) / (BufferHt - 1.0);
-                            }
-                            newh = RenderHt * posOnString;
-                            const coord2 = defNodeCoord();
-                            coord2.bufX = coord.bufX;
-                            coord2.bufY = coord.bufY;
-                            coord2.modelX = xb + (xt - xb) * posOnString;
-                            coord2.modelY = RenderHt * newh / h - RenderHt / 2.0;
-                            coord2.modelZ = 0;
-                            nodes[n].coords.push(coord2);
-
-                            // Add coord offset by +0.33
-                            posOnString = 1;
-                            if (BufferHt > 1) {
-                                posOnString = (origBufY + 0.33) / (BufferHt - 1.0);
-                            }
-                            newh = RenderHt * posOnString;
-                            const coord3 = defNodeCoord();
-                            coord3.bufX = coord.bufX;
-                            coord3.bufY = coord.bufY;
-                            coord3.modelX = xb + (xt - xb) * posOnString;
-                            coord3.modelY = RenderHt * newh / h - RenderHt / 2.0;
-                            coord3.modelZ = 0;
-                            nodes[n].coords.push(coord3);
+                        // Original coord
+                        let posOnString = 0.5;
+                        if (BufferHt > 1) {
+                            posOnString = bufferY / (BufferHt - 1.0);
                         }
-                    }
-                } else {
-                    for (const node of nodes) {
-                        const origCoordCount = node.coords.length;
-                        for (let c = 0; c < origCoordCount; c++) {
-                            const coord = node.coords[c];
-                            const bufferX = coord.bufX;
-                            const bufferY = coord.bufY;
+                        let newh = RenderHt * posOnString;
+                        coord.modelX = xb + (xt - xb) * posOnString;
+                        coord.modelY = RenderHt * newh / h - RenderHt / 2.0;
+                        coord.modelZ = 0;
 
-                            const xt = (bufferX + offset - BufferWi / 2.0) * 0.9;
-                            const xb = (bufferX + offset - BufferWi / 2.0) * treeScale;
-                            const h = Math.sqrt(RenderHt * RenderHt + (xt - xb) * (xt - xb));
-
-                            // Original coord
-                            let posOnString = 0.5;
-                            if (BufferHt > 1) {
-                                posOnString = bufferY / (BufferHt - 1.0);
-                            }
-                            let newh = RenderHt * posOnString;
-                            coord.modelX = xb + (xt - xb) * posOnString;
-                            coord.modelY = RenderHt * newh / h - RenderHt / 2.0;
-                            coord.modelZ = 0;
-
-                            // Add coord offset by -0.33
-                            posOnString = 0;
-                            if (BufferHt > 1) {
-                                posOnString = (bufferY - 0.33) / (BufferHt - 1.0);
-                            }
-                            newh = RenderHt * posOnString;
-                            const coord2 = defNodeCoord();
-                            coord2.bufX = bufferX;
-                            coord2.bufY = bufferY;
-                            coord2.modelX = xb + (xt - xb) * posOnString;
-                            coord2.modelY = RenderHt * newh / h - RenderHt / 2.0;
-                            coord2.modelZ = 0;
-                            node.coords.push(coord2);
-
-                            // Add coord offset by +0.33
-                            posOnString = 1;
-                            if (BufferHt > 1) {
-                                posOnString = (bufferY + 0.33) / (BufferHt - 1.0);
-                            }
-                            newh = RenderHt * posOnString;
-                            const coord3 = defNodeCoord();
-                            coord3.bufX = bufferX;
-                            coord3.bufY = bufferY;
-                            coord3.modelX = xb + (xt - xb) * posOnString;
-                            coord3.modelY = RenderHt * newh / h - RenderHt / 2.0;
-                            coord3.modelZ = 0;
-                            node.coords.push(coord3);
+                        // Add coord offset by -0.33
+                        posOnString = 0;
+                        if (BufferHt > 1) {
+                            posOnString = (bufferY - 0.33) / (BufferHt - 1.0);
                         }
+                        newh = RenderHt * posOnString;
+                        const coord2 = defNodeCoord();
+                        coord2.bufX = bufferX;
+                        coord2.bufY = bufferY;
+                        coord2.modelX = xb + (xt - xb) * posOnString;
+                        coord2.modelY = RenderHt * newh / h - RenderHt / 2.0;
+                        coord2.modelZ = 0;
+                        node.coords.push(coord2);
+
+                        // Add coord offset by +0.33
+                        posOnString = 1;
+                        if (BufferHt > 1) {
+                            posOnString = (bufferY + 0.33) / (BufferHt - 1.0);
+                        }
+                        newh = RenderHt * posOnString;
+                        const coord3 = defNodeCoord();
+                        coord3.bufX = bufferX;
+                        coord3.bufY = bufferY;
+                        coord3.modelX = xb + (xt - xb) * posOnString;
+                        coord3.modelY = RenderHt * newh / h - RenderHt / 2.0;
+                        coord3.modelZ = 0;
+                        node.coords.push(coord3);
                     }
                 }
             } else {
                 // Flat tree
-                if (this.singleNode) {
-                    // Single node mode
-                    for (let n = 0; n < nodes.length; n++) {
-                        for (let c = 0; c < nodes[n].coords.length; c++) {
-                            const coord = nodes[n].coords[c];
-                            // Calculate original buffer position
-                            const segmentnum = Math.floor(c / pixelsPerStrand);
-                            const posInSegment = c % pixelsPerStrand;
-                            const origBufX = isLtoR ? n * strandsPerString + segmentnum : numStrands - (n * strandsPerString + segmentnum) - 1;
-                            const origBufY = isBotToTop ? posInSegment : pixelsPerStrand - posInSegment - 1;
+                for (const node of nodes) {
+                    for (const coord of node.coords) {
+                        const bufferX = coord.bufX;
+                        const bufferY = coord.bufY;
 
-                            const xt = (origBufX + offset - BufferWi / 2.0) * 0.9;
-                            const xb = (origBufX + offset - BufferWi / 2.0) * treeScale;
+                        const xt = (bufferX + offset - BufferWi / 2.0) * 0.9;
+                        const xb = (bufferX + offset - BufferWi / 2.0) * treeScale;
 
-                            let posOnString = 0.5;
-                            if (BufferHt > 1) {
-                                posOnString = origBufY / (BufferHt - 1.0);
-                            }
-
-                            coord.modelX = xb + (xt - xb) * posOnString;
-                            coord.modelY = RenderHt * posOnString - RenderHt / 2.0;
-                            coord.modelZ = 0;
+                        let posOnString = 0.5;
+                        if (BufferHt > 1) {
+                            posOnString = bufferY / (BufferHt - 1.0);
                         }
-                    }
-                } else {
-                    for (const node of nodes) {
-                        for (const coord of node.coords) {
-                            const bufferX = coord.bufX;
-                            const bufferY = coord.bufY;
 
-                            const xt = (bufferX + offset - BufferWi / 2.0) * 0.9;
-                            const xb = (bufferX + offset - BufferWi / 2.0) * treeScale;
-
-                            let posOnString = 0.5;
-                            if (BufferHt > 1) {
-                                posOnString = bufferY / (BufferHt - 1.0);
-                            }
-
-                            coord.modelX = xb + (xt - xb) * posOnString;
-                            coord.modelY = RenderHt * posOnString - RenderHt / 2.0;
-                            coord.modelZ = 0;
-                        }
+                        coord.modelX = xb + (xt - xb) * posOnString;
+                        coord.modelY = RenderHt * posOnString - RenderHt / 2.0;
+                        coord.modelZ = 0;
                     }
                 }
             }
         }
+
+        ({ logicalBufferWidth, logicalBufferHeight } = this.collapseSingleNodeBuffer(nodes, numStrands, isHMatrix, isLtoR, logicalBufferWidth, logicalBufferHeight));
 
         // Tree uses BoxedScreenLocation with TreePerspective for 2D view
         const toWorldCoords = getWorldMatrixForBoxed(this);
@@ -550,6 +461,35 @@ export class TreeModel extends BaseModelClass {
             logicalBufferDepth: 1,
             nodes,
         };
+    }
+
+    /**
+     * MatrixModel::InitSingleChannelModel: once the lights are placed, a
+     * single-node tree's buffer is one cell per string — a row for vertical
+     * strands, a column for horizontal — and every coord of a node shares it.
+     * The right-to-left index is taken against the strand count, not the
+     * string count, exactly as xLights does.
+     */
+    private collapseSingleNodeBuffer(
+        nodes: NodeLoc[], numStrands: number, isHMatrix: boolean, isLtoR: boolean,
+        logicalBufferWidth: number, logicalBufferHeight: number,
+    ): { logicalBufferWidth: number, logicalBufferHeight: number } {
+        if (!this.singleNode) return { logicalBufferWidth, logicalBufferHeight };
+
+        for (let n = 0; n < nodes.length; n++) {
+            const cell = isLtoR ? n : numStrands - n - 1;
+            const bufX = isHMatrix ? 0 : cell;
+            const bufY = isHMatrix ? cell : 0;
+            for (const coord of nodes[n].coords) {
+                coord.bufX = bufX;
+                coord.bufY = bufY;
+            }
+            nodes[n].logicalX = bufX;
+            nodes[n].logicalY = bufY;
+        }
+        return isHMatrix
+            ? { logicalBufferWidth: 1, logicalBufferHeight: this.numStrings }
+            : { logicalBufferWidth: this.numStrings, logicalBufferHeight: 1 };
     }
 
     getBufferDescription(ind: EffectBufferDescriptionInput) {

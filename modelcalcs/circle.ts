@@ -72,7 +72,8 @@ export class CircleModel extends BaseModelClass {
 
     getStrandLength(strand: number): number {
         if (this.singleNode) return 1;
-        return this.getLayerSize(this.getLayerSizeCount() - strand - 1);
+        // strands are in wiring order; layer sizes are stored inside -> outside (xLights 553b4803a)
+        return this.getLayerSize(this.insideOut ? strand : this.getLayerSizeCount() - strand - 1);
     }
 
     maxSize(): number {

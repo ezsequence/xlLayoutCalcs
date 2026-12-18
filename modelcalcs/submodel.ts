@@ -109,6 +109,7 @@ export function buildSubModel(parent: GetNodeResult, def: SubModelDef): SubModel
                 let [start, end] = parseRange(valstr);
                 if (start !== 0) {
                     if (start > end) [start, end] = [end, start];
+                    end = Math.min(end, parentCount); // initRangeXY clamps to the model (xLights 6b2fa8cfe)
                     for (let i = start - 1; i <= end - 1; ++i) { idxSet.add(i); nodeIndexes.push(i); }
                 }
             }

@@ -46,10 +46,8 @@ export class ArchModel extends BaseModelClass {
     singleNode: boolean = false;
     hollow: number = 70;
     skew: number = 0;
-    // x2026_3 semantics: absent ZigZag means false (upstream only writes it
-    // when true). x2026_2 files, where absent meant true, get an explicit
-    // ZigZag="true" materialized by normalizeModelElementForward before
-    // binding — so this default only ever applies to genuine x2026_3 input.
+    // normalizeModelElementForward always materializes ZigZag (absent means true
+    // before the 2026.04 serializer, false after: archZigZagWhenAbsent).
     zigzag: boolean = false;
     gap: number = 0;
     arc: number = 180;
@@ -152,7 +150,7 @@ export class ArchModel extends BaseModelClass {
                     nodes[idx].logicalX = 0;
 
                     for (const c of nodes[idx].coords) {
-                        c.bufX = maxLayerLen / 2;
+                        c.bufX = Math.floor(maxLayerLen / 2); // int division in xLights (ArchesModel.cpp maxLen / 2)
                         c.bufY = physLayer;
                     }
                     ++idx;

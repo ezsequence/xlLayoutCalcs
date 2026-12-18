@@ -516,6 +516,8 @@ export interface ModelChannelInput {
     superStringColourCount: number;    // Number of colours for Superstring type
     // Per-string start NODE numbers (Custom models; see ModelChannelInfo).
     stringStartNodes?: Map<number, number>;
+    // Node numbers present in a holey single-string Custom model (see ModelChannelInfo).
+    nodeNumbers?: number[];
 }
 
 /**
@@ -609,6 +611,28 @@ export function buildModelChannelMapping(
         maxChannel = -1;
     }
 
+    // Holey Custom model: one node per number present, a run per consecutive span.
+    const numbers = model.nodeNumbers;
+    if (numbers && numbers.length > 0 && nodeChannelMap.length === 1) {
+        const base = nodeChannelMap[0].channelStart;
+        nodeChannelMap.length = 0;
+        for (let i = 0; i < numbers.length; i++) {
+            const prev = nodeChannelMap[nodeChannelMap.length - 1];
+            if (prev && numbers[i] === numbers[i - 1] + 1) {
+                prev.nodeCount++;
+            } else {
+                nodeChannelMap.push({
+                    nodeStart: i, nodeCount: 1, channelStart: base + (numbers[i] - 1) * channelsPerNode,
+                    channelsPerNode, stringIndex: 0,
+                });
+            }
+        }
+        nodeIndex = numbers.length;
+        totalChannels = numbers.length * channelsPerNode;
+        minChannel = nodeChannelMap[0].channelStart;
+        maxChannel = base + numbers[numbers.length - 1] * channelsPerNode - 1;
+    }
+
     return {
         nodeChannelMap,
         totalNodes: nodeIndex,
@@ -635,6 +659,7 @@ export interface ModelForResolution {
     superStringColourCount: number;
     // Per-string start NODE numbers (Custom models; see ModelChannelInfo).
     stringStartNodes?: Map<number, number>;
+    nodeNumbers?: number[];
 }
 
 export interface ResolvedModelWithMapping extends ResolvedModel {
@@ -689,6 +714,7 @@ export function resolveAllModelChannels(
                 stringStartChannels: model.stringStartChannels,
                 superStringColourCount: model.superStringColourCount,
                 stringStartNodes: model.stringStartNodes,
+                nodeNumbers: model.nodeNumbers,
             };
 
             const mapping = buildModelChannelMapping(input, outputManager, resolvedForLookup, logger);

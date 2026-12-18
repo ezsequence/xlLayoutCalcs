@@ -23,6 +23,12 @@ export interface ModelChannelInfo {
      * `advanced`/`stringStartChannels` are not consulted.
      */
     stringStartNodes?: Map<number, number>;
+    /**
+     * Single-string Custom models whose grid skips node numbers: the sorted
+     * 1-based numbers present.  xLights makes a node only for these, at
+     * start + (N-1)*channelsPerNode, so the holes become gaps between runs.
+     */
+    nodeNumbers?: number[];
 }
 
 import type { ModelParseOptions } from './models';

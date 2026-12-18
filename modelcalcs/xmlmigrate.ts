@@ -758,7 +758,8 @@ function migrateBackward(doc: Document, effectPresetsJsonStr?: string): Internal
             if (
                 model.getAttribute('DisplayAs') === 'Arches' &&
                 model.hasAttribute('NumArches') &&
-                !model.hasAttribute('ZigZag')
+                !model.hasAttribute('ZigZag') &&
+                !archZigZagWhenAbsent(model)
             ) {
                 model.setAttribute('ZigZag', 'false');
                 changes.push(`Model "${model.getAttribute('name') || 'Arches'}": materialized implicit upstream ZigZag="false"`);
@@ -1168,6 +1169,18 @@ function renameControllerConnectionAttrsBackward(model: Element, changes: string
 /**
  * Normalize a single <model> element to canonical x2026.3+ form, in place.
  */
+/**
+ * What an Arches element without a ZigZag attribute means: true for a legacy
+ * (parm1) element or one saved before the 2026.04 serializer, false after.
+ * Mirrors XmlDeserializingModelFactory::IsPre2026Serializer (812b32c96); the
+ * versions are "YYYY.NN[.x]", so a string compare orders them.
+ */
+export function archZigZagWhenAbsent(model: Element): boolean {
+    if (model.hasAttribute('parm1')) return true;
+    const ver = model.getAttribute('SourceVersion') ?? '';
+    return ver === '' || ver < '2026.04';
+}
+
 export function normalizeModelElementForward(model: Element): void {
     const changes: string[] = [];
     forwardMigrateModelElement(model, changes);
@@ -1208,13 +1221,12 @@ function forwardMigrateModelElement(model: Element, changes: string[]): void {
     // Gate on parm1, which every x2026_2 model carries and no x2026_3 model
     // does — an x2026_3 arches element without ZigZag legitimately means
     // false and must NOT be touched.
-    if (
-        model.getAttribute('DisplayAs') === 'Arches' &&
-        model.hasAttribute('parm1') &&
-        !model.hasAttribute('ZigZag')
-    ) {
-        model.setAttribute('ZigZag', 'true');
-        changes.push(`Model "${model.getAttribute('name') || 'Arches'}": materialized implicit legacy ZigZag="true"`);
+    // xLights 812b32c96 reads an absent ZigZag as true for files from before the
+    // 2026.04 serializer (by SourceVersion), so it is always materialized here.
+    if (model.getAttribute('DisplayAs') === 'Arches' && !model.hasAttribute('ZigZag')) {
+        const zz = archZigZagWhenAbsent(model) ? 'true' : 'false';
+        model.setAttribute('ZigZag', zz);
+        changes.push(`Model "${model.getAttribute('name') || 'Arches'}": materialized implicit ZigZag="${zz}"`);
     }
 
     renameParmAttrsForward(model, changes);

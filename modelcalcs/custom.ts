@@ -105,6 +105,11 @@ function parseCompressed(compressed: string, width = 0, height = 0, depth = 0, p
         }
     }
 
+    // ParseCompressed drops cells with a negative row, column or layer (xLights 6b2fa8cfe)
+    for (let i = nodes.length - 1; i >= 0; i--) {
+        if (nodes[i][1] < 0 || nodes[i][2] < 0 || nodes[i][3] < 0) nodes.splice(i, 1);
+    }
+
     // Work out required dimensions
     let layers = 0, rows = 0, cols = 0;
     for (const n of nodes) {
@@ -181,7 +186,7 @@ export class CustomModel extends BaseModelClass {
     }
 
     getNumPhysicalStrings(): number {
-        return this.numStrings;
+        return Math.max(1, this.numStrings);
     }
 
     /** Highest node number appearing in the grid — xLights' GetCustomMaxChannel.
@@ -208,7 +213,7 @@ export class CustomModel extends BaseModelClass {
      * "counts need not be equal" cases the base even-split can't express.
      */
     getChannelInfo(): ModelChannelInfo {
-        const strings = this.numStrings;
+        const strings = Math.max(1, this.numStrings); // SetNumStrings clamps to 1 (xLights 6b2fa8cfe)
         const maxval = this.getMaxNodeValue();
         if (maxval <= 0) {
             return super.getChannelInfo();
@@ -220,8 +225,17 @@ export class CustomModel extends BaseModelClass {
             // that skips a number (e.g. 1..118, 120..394) therefore leaves a
             // hole in the channel range rather than compacting — so the run
             // must cover maxval nodes, not the distinct-node count, or the
-            // nodes above the gap fall off the end of the mapping.
-            return { ...super.getChannelInfo(), nodesPerString: [maxval] };
+            // nodes above the gap fall off the end of the mapping.  The gaps
+            // themselves are handed over as nodeNumbers.
+            const info: ModelChannelInfo = { ...super.getChannelInfo(), nodesPerString: [maxval] };
+            const present = new Set<number>();
+            for (const layer of this.parseModelData()) {
+                for (const row of layer) {
+                    for (const v of row) if (v > 0) present.add(v);
+                }
+            }
+            if (present.size < maxval) info.nodeNumbers = [...present].sort((a, b) => a - b);
+            return info;
         }
 
         const cpn = getChannelsPerNode(this.stringType || 'RGB Nodes', this.superStringColours.size);
@@ -386,8 +400,10 @@ export class CustomModel extends BaseModelClass {
             }
         }
 
-        // Sort nodes by their physical number
+        // xLights orders nodes by number; physicalNum is then the index there
+        // (it skips holes in the numbering, as the channel mapping does).
         nodes.sort((a, b) => a.physicalNum - b.physicalNum);
+        nodes.forEach((n, i) => { n.physicalNum = i; });
 
         // C++ does: SetBufferSize(parm2, parm1 * _depth);
         // where parm2 = height, parm1 * _depth = width
